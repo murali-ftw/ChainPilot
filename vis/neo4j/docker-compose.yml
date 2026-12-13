@@ -1,0 +1,15 @@
+# HADES v4 graph in Neo4j.  Run ./import.sh first (one-off bulk load), then this.
+services:
+  neo4j:
+    image: neo4j:5.26-community
+    container_name: hades-neo4j
+    ports:
+      - "7474:7474"   # browser UI  -> http://localhost:7474
+      - "7687:7687"   # bolt
+    environment:
+      NEO4J_AUTH: neo4j/hades-viewer-1   # change before sharing the machine
+    volumes:
+      - hades_neo4j_data:/data
+volumes:
+  hades_neo4j_data:
+    name: hades_neo4j_data

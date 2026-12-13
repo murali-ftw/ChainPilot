@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HADES v4 supply network – whole graph</title>
+<style>
+  :root { --ink:#1B2A22; --mut:#55645B; --line:#D5DDD8; --bg:#F6F8F7; --card:#FFFFFF; --acc:#2E7D4F; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; font:13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  #app { display:flex; height:100%; }
+  #panel { width:318px; flex:none; overflow-y:auto; background:var(--card); border-right:1px solid var(--line); padding:14px 14px 24px; }
+  #stage { position:relative; flex:1; min-width:0; }
+  #sigma { position:absolute; inset:0; background:#fff; }
+  h1 { font-size:16px; margin:0 0 2px; }
+  h2 { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--mut); margin:18px 0 6px; }
+  .sub { color:var(--mut); font-size:12px; margin-bottom:8px; }
+  label.row { display:flex; align-items:center; gap:7px; padding:2px 0; cursor:pointer; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; flex:none; }
+  .bar { width:14px; height:3px; display:inline-block; flex:none; border-radius:2px; }
+  select, input[type=search] { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; color:var(--ink); }
+  select + select, select + label { margin-top:6px; }
+  button { font:inherit; padding:6px 10px; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; color:var(--ink); }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  #stats { font-variant-numeric: tabular-nums; color:var(--mut); margin-top:6px; }
+  #results { margin-top:4px; max-height:170px; overflow:auto; border:1px solid var(--line); border-radius:6px; display:none; }
+  #results div { padding:5px 8px; cursor:pointer; display:flex; gap:6px; align-items:center; }
+  #results div:hover { background:#EEF4F0; }
+  #detail { margin-top:6px; }
+  #detail table { width:100%; border-collapse:collapse; }
+  #detail td { padding:2px 0; vertical-align:top; border-bottom:1px solid #EEF2EF; }
+  #detail td:first-child { color:var(--mut); width:46%; padding-right:6px; }
+  .chip { display:inline-block; padding:1px 7px; border-radius:10px; background:#EEF4F0; margin:2px 3px 0 0; cursor:pointer; font-size:12px; }
+  .chip:hover { background:#DDEBE2; }
+  #tip { position:absolute; pointer-events:none; background:rgba(27,42,34,.94); color:#fff; padding:6px 9px; border-radius:6px; font-size:12px; display:none; z-index:5; max-width:260px; }
+  #hint { position:absolute; right:12px; bottom:10px; color:var(--mut); font-size:12px; background:rgba(255,255,255,.85); padding:4px 8px; border-radius:6px; }
+  #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:#fff; z-index:9; color:var(--mut); }
+  .note { font-size:12px; color:var(--mut); border-left:3px solid var(--line); padding-left:8px; margin-top:10px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <h1>HADES v4 supply network – whole graph</h1>
+    <div class="sub" id="subtitle"></div>
+
+    <h2>Find</h2>
+    <input id="q" type="search" placeholder="Search id or name, e.g. SUP00381, P00217, Hosur">
+    <div id="results"></div>
+
+    <h2>Show</h2>
+    <div id="typeToggles"></div>
+
+    <h2>Relations</h2>
+    <div id="relToggles"></div>
+
+    <h2>Colour channels</h2>
+    <select id="fColor"><option value="plant">by receiving plant</option><option value="uniform">one colour</option></select>
+
+    <h2>Filter</h2>
+    <select id="fPlant"></select>
+    <select id="fTier"></select>
+    <select id="fCat"></select>
+    <label class="row"><input type="checkbox" id="fCrit"> Critical parts only</label>
+
+    <div class="btns">
+      <button id="bReset">Reset view</button>
+      <button id="bClear">Clear filters</button>
+      
+    </div>
+    <div id="stats"></div>
+
+    <h2>Selection</h2>
+    <div id="detail"><span class="sub">Click a node to see its details and neighbours. Click empty space to clear.</span></div>
+
+    <div class="note" id="note"></div>
+  </aside>
+  <main id="stage">
+    <div id="loading">Loading graph…</div>
+    <div id="sigma"></div>
+    <div id="tip"></div>
+    <div id="hint">Scroll to zoom · drag to pan · click a node to focus it</div>
+  </main>
+</div>
+
+<script src="vendor/graphology.umd.min.js"></script>
+<script src="vendor/graphology-library.min.js"></script>
+<script src="vendor/sigma.min.js"></script>
+<script src="graph-data.js"></script>
+<script>
+(function () {
+  const CFG = {"drag": false, "layoutButton": false, "defaultRels": ["depends_on"]};           // {drag:bool, layoutButton:bool, defaultRels:[...]}
+  const D = window.HADES_GRAPH, M = D.meta, TYPES = M.types, RELS = M.relations;
+  const COL = { channel:'#2E7D4F', supplier:'#2F6DB5', part:'#B07A10', plant:'#6B4FA3' };
+  const PCOL = ['#E4572E','#17BEBB','#FFC914','#76B041','#2E86AB','#A23B72','#7D7C84'];
+  const RCOL = { sourced_from:'#9DB3A5', supplies:'#C9B27A', delivers_to:'#A99BD0', depends_on:'#D9544A', alt_sourced_from:'#BDBDBD', stocked_at:'#B9C9E3' };
+  const RLABEL = { sourced_from:'channel → supplier', supplies:'channel → part', delivers_to:'channel → plant', depends_on:'supplier → upstream supplier (tier 2)', alt_sourced_from:'part → supplier (qualification record)', stocked_at:'part → plant (stocked at)' };
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => n.toLocaleString('en-US');
+
+  // ---------- build graph
+  const G = new graphology.MultiDirectedGraph();
+  D.nodes.forEach((n, i) => {
+    const t = TYPES[n[2]], deg = n[5];
+    const size = t === 'channel' ? (CFG.drag ? 2.2 : 1.0) : t === 'plant' ? (CFG.drag ? 13 : 11) : (CFG.drag ? 3 + 1.7 * Math.log1p(deg) : 1.6 + 0.9 * Math.log1p(deg));
+    G.addNode(n[0], { label: n[1], x: n[3], y: -n[4], size, color: COL[t], ntype: t, deg, attrs: n[6] });
+  });
+  D.edges.forEach((e, i) => {
+    G.addEdgeWithKey('e' + i, D.nodes[e[0]][0], D.nodes[e[1]][0], { rel: RELS[e[2]], color: RCOL[RELS[e[2]]], size: 0.5 });
+  });
+
+  // channel -> (supplier, part, plant), used by the filters
+  const chLinks = {};
+  G.forEachNode((id, a) => { if (a.ntype === 'channel') chLinks[id] = { supplier: a.attrs.supplier_id, part: a.attrs.part_id, plant: a.attrs.plant_id }; });
+
+  const PIDX = {}; D.nodes.filter((n) => TYPES[n[2]] === 'plant').forEach((n, i) => { PIDX[n[0]] = i; });
+  // ---------- state
+  const S = { types: { channel:true, supplier:true, part:true, plant:true }, rels: {}, plant:'', tier:'', cat:'', crit:false,
+              chColor:'plant', selected:null, hovered:null, hiddenNodes:new Set(), hiddenEdges:new Set(), nbrs:new Set() };
+  RELS.forEach((r) => { S.rels[r] = CFG.defaultRels.includes(r); });
+
+  // ---------- controls
+  $('subtitle').textContent = (M.dataset ? M.dataset + ' · ' : '') + 'seed ' + M.seed;
+  $('note').textContent = M.note + '. Counts: ' + TYPES.map((t) => fmt(M.counts[t]) + ' ' + t).join(', ') + '.';
+  TYPES.forEach((t) => {
+    const l = document.createElement('label'); l.className = 'row';
+    l.innerHTML = '<input type="checkbox" checked data-type="' + t + '"><span class="dot" style="background:' + COL[t] + '"></span> ' + t + ' <span class="sub">(' + fmt(M.counts[t]) + ')</span>';
+    $('typeToggles').appendChild(l);
+  });
+  RELS.forEach((r) => {
+    if (!M.edge_counts[r]) return;
+    const l = document.createElement('label'); l.className = 'row';
+    l.innerHTML = '<input type="checkbox" ' + (S.rels[r] ? 'checked' : '') + ' data-rel="' + r + '"><span class="bar" style="background:' + RCOL[r] + '"></span> ' + RLABEL[r] + ' <span class="sub">(' + fmt(M.edge_counts[r]) + ')</span>';
+    $('relToggles').appendChild(l);
+  });
+  const opt = (sel, first, vals) => { sel.innerHTML = '<option value="">' + first + '</option>' + vals.map((v) => '<option value="' + v[0] + '">' + v[1] + '</option>').join(''); };
+  const plants = [], tiers = new Set(), cats = new Set();
+  G.forEachNode((id, a) => {
+    if (a.ntype === 'plant') plants.push([id, id + ' · ' + a.label]);
+    if (a.ntype === 'supplier') tiers.add(a.attrs.tier);
+    if (a.ntype === 'part') cats.add(a.attrs.category);
+  });
+  plants.sort();
+  opt($('fPlant'), 'All plants', plants);
+  opt($('fTier'), 'All supplier tiers', [...tiers].sort().map((x) => [x, x]));
+  opt($('fCat'), 'All part categories', [...cats].sort().map((x) => [x, x]));
+
+  // ---------- visibility
+  function passesEntity(id, a) {
+    if (a.ntype === 'plant') return !S.plant || id === S.plant;
+    if (a.ntype === 'supplier') return !S.tier || a.attrs.tier === S.tier;
+    if (a.ntype === 'part') return (!S.cat || a.attrs.category === S.cat) && (!S.crit || a.attrs.is_critical === true || a.attrs.is_critical === 'True');
+    return true;
+  }
+  function recompute() {
+    const hn = new Set(), he = new Set();
+    const chOk = {}; let anyCh = 0;
+    const filtersActive = !!(S.plant || S.tier || S.cat || S.crit);
+    for (const id in chLinks) {
+      const L = chLinks[id];
+      const ok = S.types.channel && passesEntity(L.supplier, G.getNodeAttributes(L.supplier)) && passesEntity(L.part, G.getNodeAttributes(L.part)) && passesEntity(L.plant, G.getNodeAttributes(L.plant));
+      chOk[id] = ok; if (ok) anyCh++;
+    }
+    const linked = new Set();
+    if (S.types.channel) for (const id in chOk) if (chOk[id]) { const L = chLinks[id]; linked.add(L.supplier); linked.add(L.part); linked.add(L.plant); }
+    G.forEachNode((id, a) => {
+      let vis;
+      if (a.ntype === 'channel') vis = chOk[id];
+      else vis = S.types[a.ntype] && passesEntity(id, a) && (!S.types.channel || !filtersActive || linked.has(id));
+      if (!vis) hn.add(id);
+    });
+    const hr = new Set();
+    G.forEachEdge((k, a, s, t) => { if (hn.has(s) || hn.has(t)) he.add(k); else if (!S.rels[a.rel]) hr.add(k); });
+    S.hiddenNodes = hn; S.hiddenEdges = he; S.relOff = hr;
+    $('stats').textContent = 'Showing ' + fmt(G.order - hn.size) + ' of ' + fmt(G.order) + ' nodes · ' + fmt(G.size - he.size - hr.size) + ' of ' + fmt(G.size) + ' edges drawn (edges of a selected or hovered node always appear)';
+    if (renderer) renderer.refresh();
+  }
+
+  // ---------- renderer
+  let renderer = null;
+  function labelFor(a) { return a.label; }
+  renderer = new Sigma(G, $('sigma'), {
+    renderEdgeLabels: false, labelDensity: CFG.drag ? 0.6 : 0.25, labelGridCellSize: CFG.drag ? 90 : 140, labelRenderedSizeThreshold: CFG.drag ? 4 : 11,
+    minCameraRatio: 0.01, maxCameraRatio: 20, defaultEdgeType: 'line', zIndex: true,
+    nodeReducer: (id, a) => {
+      const r = { ...a };
+      if (S.hiddenNodes.has(id)) { r.hidden = true; return r; }
+      if (a.ntype === 'channel' && S.chColor === 'plant' && !(S.selected || S.hovered)) r.color = PCOL[PIDX[a.attrs.plant_id] % PCOL.length];
+      const focus = S.selected || S.hovered;
+      if (focus) {
+        if (id === focus) { r.highlighted = true; r.zIndex = 2; r.forceLabel = true; }
+        else if (S.nbrs.has(id)) { r.zIndex = 1; r.forceLabel = a.ntype !== 'channel' || S.nbrs.size < 40; }
+        else { r.color = '#E3E7E5'; r.label = null; r.zIndex = 0; }
+      }
+      return r;
+    },
+    edgeReducer: (k, a) => {
+      const r = { ...a };
+      const focus = S.selected || S.hovered;
+      if (S.hiddenEdges.has(k)) { r.hidden = true; return r; }
+      if (S.relOff && S.relOff.has(k) && !(focus && (G.source(k) === focus || G.target(k) === focus))) { r.hidden = true; return r; }
+      if (focus) {
+        const s = G.source(k), t = G.target(k);
+        if (s === focus || t === focus) { r.size = 1.4; r.zIndex = 1; }
+        else { r.color = '#F0F2F1'; r.size = 0.3; }
+      }
+      return r;
+    }
+  });
+  $('loading').style.display = 'none';
+
+  function setFocus(id) {
+    S.nbrs = new Set(id ? G.neighbors(id) : []);
+    renderer.refresh();
+  }
+  function select(id, fly) {
+    S.selected = id; setFocus(id); showDetail(id);
+    if (id && fly) {
+      const d = renderer.getNodeDisplayData(id);
+      if (d) renderer.getCamera().animate({ x: d.x, y: d.y, ratio: Math.min(renderer.getCamera().ratio, 0.12) }, { duration: 500 });
+    }
+  }
+
+  // ---------- details
+  function showDetail(id) {
+    const box = $('detail');
+    if (!id) { box.innerHTML = '<span class="sub">Click a node to see its details and neighbours. Click empty space to clear.</span>'; return; }
+    const a = G.getNodeAttributes(id);
+    let h = '<div><span class="dot" style="background:' + COL[a.ntype] + '"></span> <b>' + a.label + '</b> <span class="sub">' + a.ntype + ' · ' + id + '</span></div><table>';
+    h += '<tr><td>connections</td><td>' + a.deg + '</td></tr>';
+    for (const k in a.attrs) { if (a.attrs[k] !== '' && a.attrs[k] !== null) h += '<tr><td>' + k.replace(/_/g, ' ') + '</td><td>' + String(a.attrs[k]) + '</td></tr>'; }
+    h += '</table>';
+    const by = {};
+    G.forEachNeighbor(id, (n, na) => { (by[na.ntype] = by[na.ntype] || []).push(n); });
+    for (const t of TYPES) if (by[t]) {
+      const u = [...new Set(by[t])];
+      h += '<div class="sub" style="margin-top:8px">' + fmt(u.length) + ' ' + t + (u.length > 1 ? 's' : '') + '</div>';
+      h += u.slice(0, 24).map((n) => '<span class="chip" data-id="' + n + '">' + G.getNodeAttribute(n, 'label') + '</span>').join('');
+      if (u.length > 24) h += '<span class="sub"> +' + (u.length - 24) + ' more</span>';
+    }
+    box.innerHTML = h;
+  }
+  $('detail').addEventListener('click', (e) => { const id = e.target.dataset && e.target.dataset.id; if (id) select(id, true); });
+
+  // ---------- events
+  const tip = $('tip');
+  renderer.on('enterNode', ({ node }) => {
+    S.hovered = node; if (!S.selected) setFocus(node);
+    const a = G.getNodeAttributes(node);
+    tip.innerHTML = '<b>' + a.label + '</b><br>' + a.ntype + ' · ' + a.deg + ' connections';
+    tip.style.display = 'block';
+  });
+  renderer.on('leaveNode', () => { S.hovered = null; tip.style.display = 'none'; if (!S.selected) setFocus(null); });
+  renderer.getMouseCaptor().on('mousemove', (e) => {
+    const r = $('stage').getBoundingClientRect();
+    tip.style.left = (e.x + 14) + 'px'; tip.style.top = (e.y + 14) + 'px';
+  });
+  renderer.on('clickNode', ({ node }) => select(node, false));
+  renderer.on('clickStage', () => select(null, false));
+
+  if (CFG.drag) {
+    let dragged = null, moved = false;
+    renderer.on('downNode', (e) => { dragged = e.node; moved = false; G.setNodeAttribute(dragged, 'highlighted', true); });
+    renderer.getMouseCaptor().on('mousemovebody', (e) => {
+      if (!dragged) return;
+      moved = true;
+      const p = renderer.viewportToGraph(e);
+      G.setNodeAttribute(dragged, 'x', p.x); G.setNodeAttribute(dragged, 'y', p.y);
+      e.preventSigmaDefault(); e.original.preventDefault(); e.original.stopPropagation();
+    });
+    const up = () => { if (dragged) { G.removeNodeAttribute(dragged, 'highlighted'); dragged = null; } };
+    renderer.getMouseCaptor().on('mouseup', up);
+    renderer.getMouseCaptor().on('mousedown', () => { if (!renderer.getCustomBBox()) renderer.setCustomBBox(renderer.getBBox()); });
+  }
+
+  // controls wiring
+  $('typeToggles').addEventListener('change', (e) => { S.types[e.target.dataset.type] = e.target.checked; recompute(); });
+  $('relToggles').addEventListener('change', (e) => { S.rels[e.target.dataset.rel] = e.target.checked; recompute(); });
+  $('fPlant').onchange = (e) => { S.plant = e.target.value; recompute(); };
+  $('fTier').onchange = (e) => { S.tier = e.target.value; recompute(); };
+  $('fCat').onchange = (e) => { S.cat = e.target.value; recompute(); };
+  $('fColor').onchange = (e) => { S.chColor = e.target.value; renderer.refresh(); };
+  $('fCrit').onchange = (e) => { S.crit = e.target.checked; recompute(); };
+  $('bClear').onclick = () => {
+    S.plant = S.tier = S.cat = ''; S.crit = false; $('fPlant').value = $('fTier').value = $('fCat').value = ''; $('fCrit').checked = false;
+    TYPES.forEach((t) => { S.types[t] = true; });
+    document.querySelectorAll('#typeToggles input').forEach((i) => { i.checked = true; });
+    recompute();
+  };
+  $('bReset').onclick = () => { select(null, false); renderer.getCamera().animatedReset({ duration: 400 }); };
+
+  // search
+  const searchIndex = D.nodes.map((n) => ({ id: n[0], label: n[1], t: TYPES[n[2]], k: (n[0] + ' ' + n[1] + ' ' + (n[6].city || '') + ' ' + (n[6].state || '')).toLowerCase() }));
+  $('q').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase(), box = $('results');
+    if (q.length < 2) { box.style.display = 'none'; return; }
+    const hits = searchIndex.filter((x) => x.k.includes(q)).slice(0, 25);
+    box.innerHTML = hits.map((x) => '<div data-id="' + x.id + '"><span class="dot" style="background:' + COL[x.t] + '"></span>' + x.label + ' <span class="sub">' + x.t + (x.label !== x.id ? ' · ' + x.id : '') + '</span></div>').join('') || '<div class="sub">No match</div>';
+    box.style.display = 'block';
+  });
+  $('results').addEventListener('click', (e) => {
+    const el = e.target.closest('[data-id]'); if (!el) return;
+    $('results').style.display = 'none';
+    const id = el.dataset.id;
+    if (S.hiddenNodes.has(id)) { $('bClear').click(); }
+    select(id, true);
+  });
+
+  // layout button (sample page)
+  if (CFG.layoutButton) {
+    let running = false, fa = null;
+    $('bLayout').onclick = () => {
+      const lib = window.graphologyLibrary;
+      if (running) { running = false; $('bLayout').textContent = 'Re-run layout'; return; }
+      running = true; $('bLayout').textContent = 'Stop layout';
+      const settings = lib.layoutForceAtlas2.inferSettings(G);
+      let it = 0;
+      const step = () => {
+        if (!running) return;
+        lib.layoutForceAtlas2.assign(G, { iterations: 4, settings: { ...settings, slowDown: 8 } });
+        if (++it < 400) requestAnimationFrame(step); else { running = false; $('bLayout').textContent = 'Re-run layout'; }
+      };
+      step();
+    };
+  }
+
+  recompute();
+  window.__hades = { G, S, renderer, select, recompute };
+})();
+</script>
+</body>
+</html>

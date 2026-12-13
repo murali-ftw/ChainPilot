@@ -59,3 +59,8 @@ prompts/
 
 # Phase 20: second world generated OUTSIDE db/ (never committed)
 data_worlds/
+
+#ppt files
+results/chainpilot_review2_ppt_outline_v2.md
+results/chainpilot_review2_ppt_outline_v3.md
+results/chainpilot_review2_ppt_outline.md

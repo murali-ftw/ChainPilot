@@ -1,0 +1,27 @@
+{
+ "seed_part": "P00217",
+ "nodes": 17119,
+ "edges": 68888,
+ "node_counts": {
+  "channel": 16072,
+  "supplier": 420,
+  "part": 620,
+  "plant": 7
+ },
+ "edge_counts": {
+  "sourced_from": 16072,
+  "supplies": 16072,
+  "delivers_to": 16072,
+  "depends_on": 260,
+  "alt_sourced_from": 16072,
+  "stocked_at": 4340
+ },
+ "sample_nodes": 301,
+ "sample_edges": 453,
+ "sample_node_counts": {
+  "channel": 142,
+  "supplier": 45,
+  "part": 107,
+  "plant": 7
+ }
+}
